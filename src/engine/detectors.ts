@@ -412,6 +412,13 @@ const ORG_PREFIX_STOPWORDS = new Set([
   'All',
   'Any',
   'Some',
+  'At',
+  'For',
+  'From',
+  'With',
+  'By',
+  'In',
+  'On',
 ]);
 
 const SALUTATION_PERSON_PATTERN =
@@ -425,14 +432,21 @@ const NON_PERSON_GREETINGS = new Set(['Team', 'All', 'Everyone', 'Support', 'Adm
 function collectContextualEntityMatches(text: string): DetectionSpan[] {
   const spans: DetectionSpan[] = [];
 
-  // Corporate suffix organizations (e.g. "Vanguard Logistics", "Apex Systems Pvt Ltd")
+  // Corporate suffix organizations (e.g. "Vanguard Logistics", "Our Horizon Cloud Systems" -> "Horizon Cloud Systems")
   const orgRegex = new RegExp(ORG_SUFFIX_PATTERN.source, ORG_SUFFIX_PATTERN.flags);
   let match: RegExpExecArray | null;
   while ((match = orgRegex.exec(text)) !== null) {
-    const val = match[1];
-    const firstWord = val?.split(/[ \t]+/)[0];
-    if (!val || val.length < 4 || !firstWord || ORG_PREFIX_STOPWORDS.has(firstWord)) continue;
-    const start = match.index + match[0].indexOf(val);
+    let val = match[1];
+    let trimOffset = 0;
+    while (val) {
+      const prefixMatch = /^([A-Za-z0-9&'-]+)[ \t]+/.exec(val);
+      if (!prefixMatch || !ORG_PREFIX_STOPWORDS.has(prefixMatch[1])) break;
+      trimOffset += prefixMatch[0].length;
+      val = val.slice(prefixMatch[0].length);
+    }
+    // Require at least one company word + suffix (e.g. "Horizon Systems", never bare "Bank")
+    if (!val || val.length < 4 || !/[ \t]/.test(val)) continue;
+    const start = match.index + match[0].indexOf(match[1]) + trimOffset;
     spans.push({
       start,
       end: start + val.length,

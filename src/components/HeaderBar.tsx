@@ -1,4 +1,4 @@
-import { Info, Trash2 } from 'lucide-react';
+import { Command, Info, Trash2 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { BrandMark } from './BrandMark';
 
@@ -8,6 +8,7 @@ interface HeaderBarProps {
   hasContent: boolean;
   onPanicWipe: () => void;
   onOpenAudit: () => void;
+  onOpenPalette: () => void;
 }
 
 export function HeaderBar({
@@ -16,6 +17,7 @@ export function HeaderBar({
   hasContent,
   onPanicWipe,
   onOpenAudit,
+  onOpenPalette,
 }: HeaderBarProps) {
   return (
     <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#09090B]/85 backdrop-blur-xl">
@@ -62,6 +64,21 @@ export function HeaderBar({
               <span className="text-zinc-400">shielded · {scanMs}ms</span>
             </div>
           )}
+
+          <motion.button
+            type="button"
+            whileHover={{ scale: 1.01 }}
+            whileTap={{ scale: 0.98 }}
+            onClick={onOpenPalette}
+            className="hidden items-center gap-1.5 rounded-xl border border-white/[0.08] bg-[#18181B] px-2.5 py-1.5 text-xs font-medium text-zinc-300 transition hover:border-white/[0.18] hover:text-white sm:inline-flex"
+            title="Open quick command palette (Ctrl+K / Cmd+K)"
+          >
+            <Command className="h-3.5 w-3.5 text-emerald-400" />
+            <span>Commands</span>
+            <kbd className="rounded border border-white/[0.1] bg-[#09090B] px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+              ⌘K
+            </kbd>
+          </motion.button>
 
           <motion.button
             type="button"

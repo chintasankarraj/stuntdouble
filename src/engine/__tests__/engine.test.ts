@@ -148,6 +148,15 @@ describe('scrubText & restoreText', () => {
     );
   });
 
+  it('strips leading prepositions/determiners from corporate-suffix organizations', () => {
+    const raw = 'Our Horizon Cloud Systems checkout crashed at Meridian Labs while The Bank waited.';
+    const res = scrubText(raw, { mode: 'balanced', customTerms: [] });
+
+    expect(res.sanitizedText).toBe(
+      'Our [ORG_1] checkout crashed at [ORG_2] while The Bank waited.'
+    );
+  });
+
   it('round-trips all built-in demo presets with zero unmatched tokens', () => {
     for (const preset of DEMO_PRESETS) {
       const scrubbed = scrubText(preset.rawInput, {

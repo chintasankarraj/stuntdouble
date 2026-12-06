@@ -73,5 +73,17 @@ describe('StuntDouble App UI', () => {
     expect(screen.getByRole('button', { name: /Watch Live Demo/i })).toBeTruthy();
     expect(screen.getByText(/0 raw secrets exposed/i)).toBeTruthy();
     expect(screen.getByText(/Drop \.env \/ \.sql \/ \.json \/ \.log/i)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Download Safe Prompt/i })).toBeTruthy();
+  });
+
+  it('opens and filters the quick command palette', () => {
+    render(<App />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Commands/i }));
+    const searchInput = screen.getByPlaceholderText(/Type a command, scenario, or mode/i);
+    expect(searchInput).toBeTruthy();
+
+    fireEvent.change(searchInput, { target: { value: 'Strict' } });
+    expect(screen.getByText(/Mode: Strict/i)).toBeTruthy();
   });
 });

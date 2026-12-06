@@ -2,7 +2,9 @@ import {
   AlertTriangle,
   ArrowRight,
   Check,
+  ClipboardPaste,
   Copy,
+  Download,
   Eye,
   Lock,
   Pencil,
@@ -18,6 +20,7 @@ import {
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AirlockPipeline } from './components/AirlockPipeline';
+import { CommandPalette, type CommandItem } from './components/CommandPalette';
 import { FloatingTokenTooltip, type TooltipAnchor } from './components/FloatingTokenTooltip';
 import { HeaderBar } from './components/HeaderBar';
 import { SpotlightCard } from './components/SpotlightCard';
@@ -144,6 +147,7 @@ export function App() {
   const [copiedSafe, setCopiedSafe] = useState<boolean>(false);
   const [copiedRestored, setCopiedRestored] = useState<boolean>(false);
   const [auditOpen, setAuditOpen] = useState<boolean>(false);
+  const [paletteOpen, setPaletteOpen] = useState<boolean>(false);
   const [hoveredToken, setHoveredToken] = useState<string | null>(null);
   const [tooltipInfo, setTooltipInfo] = useState<TooltipAnchor | null>(null);
   const [scanPulseKey, setScanPulseKey] = useState<number>(1);
@@ -232,8 +236,15 @@ export function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((prev) => !prev);
+        return;
+      }
       if (e.key === 'Escape') {
-        if (auditOpen) {
+        if (paletteOpen) {
+          setPaletteOpen(false);
+        } else if (auditOpen) {
           setAuditOpen(false);
         } else {
           handlePanicWipe();
@@ -242,7 +253,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [auditOpen, handlePanicWipe]);
+  }, [auditOpen, paletteOpen, handlePanicWipe]);
 
   const loadPreset = (preset: DemoPreset) => {
     stopStreaming();
@@ -347,6 +358,39 @@ export function App() {
         copyRestoredTimerRef.current = window.setTimeout(() => setCopiedRestored(false), 1800);
       }
     }
+  };
+
+  const pasteFromClipboard = async (target: 'raw' | 'ai') => {
+    try {
+      const text = await navigator.clipboard?.readText?.();
+      if (!text) return;
+      if (target === 'raw') {
+        stopStreaming();
+        setRawInput(text);
+        setActivePresetId(null);
+        setFileNotice(null);
+        setRawViewMode('xray');
+        triggerScanPulse();
+      } else {
+        stopStreaming();
+        setAiReply(text);
+      }
+    } catch {
+      // Clipboard read requires browser permission; users can still Ctrl+V directly
+    }
+  };
+
+  const downloadTextFile = (content: string, filename: string) => {
+    if (!content) return;
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   const handleFileDrop = async (e: React.DragEvent<HTMLDivElement>) => {
@@ -512,6 +556,65 @@ export function App() {
 
   const rawLines = rawInput ? rawInput.split('\n').length : 0;
   const hasContent = Boolean(rawInput || aiReply || customTerms.length > 0);
+
+  const commandItems: CommandItem[] = [
+    {
+      id: 'cmd-demo',
+      label: 'Watch Live Demo',
+      group: 'Action',
+      hint: 'Run the automated X-Ray → Safe Prompt → Live Snap-Back showcase',
+      onSelect: handleRunAutoDemo,
+    },
+    {
+      id: 'cmd-xray',
+      label: rawViewMode === 'xray' ? 'Switch Raw Input to Edit Mode' : 'Switch Raw Input to X-Ray',
+      group: 'View',
+      hint: 'Toggle inline crimson secret highlights',
+      onSelect: () => setRawViewMode((prev) => (prev === 'xray' ? 'edit' : 'xray')),
+    },
+    {
+      id: 'cmd-copy-safe',
+      label: 'Copy Safe Prompt',
+      group: 'Action',
+      hint: 'Copy sanitized prompt ready for ChatGPT, Claude, or Gemini',
+      onSelect: () => copyToClipboard(scrubResult.sanitizedText, 'safe'),
+    },
+    {
+      id: 'cmd-simulate',
+      label: 'Simulate AI Reply',
+      group: 'Action',
+      hint: 'Stream an AI response and watch secrets snap back live',
+      onSelect: handleSimulateAiReply,
+    },
+    {
+      id: 'cmd-audit',
+      label: 'Open Zero-Trust Architecture Audit',
+      group: 'Security',
+      hint: 'Inspect storage, RAM-only, and zero-network guarantees',
+      onSelect: () => setAuditOpen(true),
+    },
+    {
+      id: 'cmd-wipe',
+      label: 'Panic Wipe (Esc)',
+      group: 'Security',
+      hint: 'Clear all inputs, outputs, and RAM token mappings',
+      onSelect: handlePanicWipe,
+    },
+    ...SCAN_MODES.map((m) => ({
+      id: `mode-${m.id}`,
+      label: `Mode: ${m.label}`,
+      group: 'Sensitivity',
+      hint: m.hint,
+      onSelect: () => handleModeChange(m.id),
+    })),
+    ...DEMO_PRESETS.map((p) => ({
+      id: `preset-${p.id}`,
+      label: `Scenario: ${p.label}`,
+      group: p.badge,
+      hint: 'Load realistic example & run X-Ray scan',
+      onSelect: () => loadPreset(p),
+    })),
+  ];
   const topCategories = Object.entries(scrubResult.stats.categories)
     .sort((a, b) => b[1] - a[1])
     .slice(0, 4) as Array<[EntityCategory, number]>;
@@ -525,6 +628,7 @@ export function App() {
           hasContent={hasContent}
           onPanicWipe={handlePanicWipe}
           onOpenAudit={() => setAuditOpen(true)}
+          onOpenPalette={() => setPaletteOpen(true)}
         />
 
         <main className="mx-auto max-w-[1440px] space-y-4 px-4 py-4 sm:px-6 lg:px-8">
@@ -836,6 +940,16 @@ export function App() {
                       <span className="relative z-10">X-Ray</span>
                     </button>
                   </div>
+
+                    <button
+                      type="button"
+                      onClick={() => pasteFromClipboard('raw')}
+                      className="inline-flex items-center gap-1 rounded-lg border border-white/[0.08] bg-[#0F0F12] px-2 py-1 text-[11px] font-medium text-zinc-300 transition hover:border-white/[0.16] hover:text-white"
+                      title="Paste directly from clipboard"
+                    >
+                      <ClipboardPaste className="h-3 w-3" />
+                      Paste
+                    </button>
 
                   {rawInput && (
                     <motion.button
@@ -1188,6 +1302,19 @@ export function App() {
                       type="button"
                       whileHover={scrubResult.sanitizedText ? { scale: 1.01 } : undefined}
                       whileTap={scrubResult.sanitizedText ? { scale: 0.98 } : undefined}
+                      onClick={() => downloadTextFile(scrubResult.sanitizedText, 'stuntdouble-safe.txt')}
+                      disabled={!scrubResult.sanitizedText}
+                      className="inline-flex items-center justify-center rounded-xl border border-white/[0.08] bg-[#0F0F12] px-3 py-2.5 text-zinc-300 transition hover:border-white/[0.18] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                      title="Download sanitized prompt as .txt"
+                      aria-label="Download Safe Prompt"
+                    >
+                      <Download className="h-4 w-4" />
+                    </motion.button>
+
+                    <motion.button
+                      type="button"
+                      whileHover={scrubResult.sanitizedText ? { scale: 1.01 } : undefined}
+                      whileTap={scrubResult.sanitizedText ? { scale: 0.98 } : undefined}
                       onClick={handleSimulateAiReply}
                       disabled={!scrubResult.sanitizedText}
                       className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-4 py-2.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-40 ${
@@ -1257,11 +1384,21 @@ export function App() {
                   </div>
                 </div>
 
-                <motion.button
-                  type="button"
-                  whileHover={{ scale: 1.01 }}
-                  whileTap={{ scale: 0.98 }}
-                  onClick={() => setRestoredHighlight((prev) => !prev)}
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => pasteFromClipboard('ai')}
+                    className="inline-flex items-center gap-1 rounded-lg border border-white/[0.08] bg-[#0F0F12] px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition hover:border-white/[0.16] hover:text-white"
+                    title="Paste AI reply directly from clipboard"
+                  >
+                    <ClipboardPaste className="h-3 w-3" />
+                    Paste Reply
+                  </button>
+                  <motion.button
+                    type="button"
+                    whileHover={{ scale: 1.01 }}
+                    whileTap={{ scale: 0.98 }}
+                    onClick={() => setRestoredHighlight((prev) => !prev)}
                   className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
                     restoredHighlight
                       ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-200'
@@ -1272,6 +1409,7 @@ export function App() {
                   <Eye className="h-3 w-3" />
                   Highlights
                 </motion.button>
+                </div>
               </div>
 
               <div className="mt-4 flex flex-1 flex-col gap-3.5">
@@ -1373,26 +1511,41 @@ export function App() {
                   </div>
                 )}
 
-                <motion.button
-                  type="button"
-                  whileHover={restoreResult.restoredText ? { scale: 1.01 } : undefined}
-                  whileTap={restoreResult.restoredText ? { scale: 0.98 } : undefined}
-                  onClick={() => copyToClipboard(restoreResult.restoredText, 'restored')}
-                  disabled={!restoreResult.restoredText}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/12 px-4 py-2.5 text-xs font-semibold text-emerald-200 transition hover:border-emerald-400/55 hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  {copiedRestored ? (
-                    <>
-                      <Check className="h-4 w-4" />
-                      Copied Restored Output!
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-4 w-4" />
-                      Copy Restored Output
-                    </>
-                  )}
-                </motion.button>
+                <div className="flex items-center gap-2">
+                  <motion.button
+                    type="button"
+                    whileHover={restoreResult.restoredText ? { scale: 1.01 } : undefined}
+                    whileTap={restoreResult.restoredText ? { scale: 0.98 } : undefined}
+                    onClick={() => copyToClipboard(restoreResult.restoredText, 'restored')}
+                    disabled={!restoreResult.restoredText}
+                    className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/12 px-4 py-2.5 text-xs font-semibold text-emerald-200 transition hover:border-emerald-400/55 hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    {copiedRestored ? (
+                      <>
+                        <Check className="h-4 w-4" />
+                        Copied Restored Output!
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-4 w-4" />
+                        Copy Restored Output
+                      </>
+                    )}
+                  </motion.button>
+
+                  <motion.button
+                    type="button"
+                    whileHover={restoreResult.restoredText ? { scale: 1.01 } : undefined}
+                    whileTap={restoreResult.restoredText ? { scale: 0.98 } : undefined}
+                    onClick={() => downloadTextFile(restoreResult.restoredText, 'stuntdouble-restored.txt')}
+                    disabled={!restoreResult.restoredText}
+                    className="inline-flex items-center justify-center rounded-xl border border-white/[0.08] bg-[#0F0F12] px-3 py-2.5 text-zinc-300 transition hover:border-white/[0.18] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                    title="Download restored output as .txt"
+                    aria-label="Download Restored Output"
+                  >
+                    <Download className="h-4 w-4" />
+                  </motion.button>
+                </div>
               </div>
               </SpotlightCard>
             </div>
@@ -1427,6 +1580,11 @@ export function App() {
           onClose={() => setAuditOpen(false)}
           vaultSize={scrubResult.vault.length}
           scanMs={scrubResult.stats.scanMs}
+        />
+        <CommandPalette
+          open={paletteOpen}
+          onClose={() => setPaletteOpen(false)}
+          items={commandItems}
         />
         <FloatingTokenTooltip info={tooltipInfo} />
       </div>
